@@ -214,7 +214,7 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         trans=work/f"transition_{i:02d}.mp4"
         graph=(f"[0:v]{base_vf}[bg];"
                f"[1:v]{fg_vf}[fg];"
-               f"[2:v]format=rgba,fade=t=in:st=0:d=0.45:alpha=1,fade=t=out:st={max(0,frame_count/fps-.5):.3f}:d=.5:alpha=1[tit];"
+               f"[2:v]format=rgba,fade=t=in:st=0:d=0.45:alpha=1,fade=t=out:st={max(0,frame_count/fps-.5):.3f}:d=0.5:alpha=1[tit];"
                f"[3:v]format=rgba,colorchannelmixer=aa=0.24,fade=t=in:st=0:d=.7:alpha=1,fade=t=out:st={max(0,frame_count/fps-.8):.3f}:d=.8:alpha=1[glow];"
                f"[4:v]format=rgba,colorchannelmixer=aa=0.42[atm];"
                f"[bg][glow]overlay=x='-w*.1+W*.18*sin(t*.23)':y='-h*.1+H*.08*cos(t*.2)':shortest=1[tmp1];"
@@ -243,7 +243,7 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         graph.append(f"[{current}][v{i}]xfade=transition={names[(i-1)%len(names)]}:duration={transition:.3f}:offset={offset:.6f}[{out}]")
         current=out; elapsed+=frames_per_scene[i]/fps-transition
     final=work/"book_trailer.mp4"
-    graph.append(f"[{current}]fade=t=in:st=0:d=.35,fade=t=out:st={max(0,duration-.65):.3f}:d=.65,tpad=stop_mode=clone:stop_duration={duration:.3f},trim=duration={duration:.3f},setpts=PTS-STARTPTS,format=yuv420p[outv]")
+    graph.append(f"[{current}]fade=t=in:st=0:d=0.35,fade=t=out:st={max(0,duration-.65):.3f}:d=.65,tpad=stop_mode=clone:stop_duration={duration:.3f},trim=duration={duration:.3f},setpts=PTS-STARTPTS,format=yuv420p[outv]")
     _run([ffmpeg,"-y",*inputs,"-filter_complex",";".join(graph),"-map","[outv]","-t",str(duration),"-r",str(fps),"-an","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-movflags","+faststart",str(final)])
     output=final
     if soundtrack is not None:
