@@ -1,12 +1,16 @@
 from __future__ import annotations
 import os
 import io
-import urllib.request
 import streamlit as st
 from audio_library import BUILTIN_TRACKS, get_track
 from director.genre_profiles import GENRE_PROFILES, get_photo_guidance
 from director.storyboard import build_storyboard, MOTIONS
 from rendering.ffmpeg_engine import render_trailer, find_ffmpeg
+
+
+@st.cache_data(show_spinner=False)
+def cached_builtin_track(track_id: str) -> bytes:
+    return get_track(track_id)
 
 st.set_page_config(page_title="Book Trailer Studio", page_icon="🎬", layout="wide")
 st.markdown("""<style>.block-container{max-width:1180px;padding-top:1.8rem}.hero{padding:1.5rem 1.7rem;border-radius:18px;background:linear-gradient(120deg,#171923,#34304a);color:white;margin-bottom:1rem}.hero h1{color:white;margin:0 0 .3rem}.hero p{color:#ddd;margin:0}</style><div class="hero"><h1>🎬 Book Trailer Studio</h1><p>Кинематографичные буктрейлеры из ваших изображений — без платных AI API.</p></div>""", unsafe_allow_html=True)
