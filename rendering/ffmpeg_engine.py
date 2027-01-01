@@ -205,13 +205,16 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         y_expr = "ih/2-(ih/zoom/2)"
 
         atmosphere = scene.get("atmosphere", "none")
+        scene_seconds = frame_count / fps
+        fade_out = max(0, scene_seconds - 0.35)
         vf = (
             f"zoompan=z='{zoom}':x='{x_expr}':y='{y_expr}':d=1:s={width}x{height}:fps={fps},"
+            f"fade=t=in:st=0:d=0.25,fade=t=out:st={fade_out:.3f}:d=0.35,"
             "vignette=PI/5,format=yuv420p"
         )
         if atmosphere in ("fog", "particles", "snow", "rain"):
             _make_atmosphere(atmosphere_path, (width, height), atmosphere, i + 41)
-            filter_complex = f"[0:v]{vf}[base];[base][1:v]overlay=0:0:format=auto,format=yuv420p[out]"
+            filter_complex = f"[0:v]{vf}[base];[base][1:v]overlay=x='sin(t*0.35)*18':y='cos(t*0.25)*12':format=auto,format=yuv420p[out]"
             command = [ffmpeg, "-y", "-loop", "1", "-framerate", str(fps), "-i", str(still),
                        "-loop", "1", "-framerate", str(fps), "-i", str(atmosphere_path),
                        "-filter_complex", filter_complex, "-map", "[out]", "-frames:v", str(frame_count),
