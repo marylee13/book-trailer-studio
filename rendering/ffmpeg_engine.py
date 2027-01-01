@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import math
+import hashlib
+import io
 import shutil
 import subprocess
 import tempfile
@@ -129,41 +131,50 @@ def _make_atmosphere(path: Path, size: tuple[int, int], atmosphere: str, seed: i
     layer.save(path)
 
 
-def _prepare_layers(upload, work: Path, index: int, size: tuple[int,int], palette: str, overlay: str):
+def _prepare_layers(upload, work: Path, index: int, size: tuple[int,int], palette: str, overlay: str, layer_cache=None):
     """Create a blurred cinematic background and an automatically segmented foreground.
     GrabCut is deliberately conservative; on ambiguous photos we fall back to a clean
     full-frame plate rather than showing a broken cut-out.
     """
     upload.seek(0)
-    with Image.open(upload) as source: original=source.convert("RGB")
-    original=_crop(original,size); original=_grade(original,palette)
-    w,h=size
-    rgb=np.asarray(original)
-    small_w=min(720,w); small_h=max(1,int(h*small_w/w))
-    small=cv2.resize(rgb,(small_w,small_h),interpolation=cv2.INTER_AREA)
-    mask=np.zeros((small_h,small_w),np.uint8)
-    margin=max(4,int(min(small_w,small_h)*.12))
-    rect=(margin,margin,max(1,small_w-2*margin),max(1,small_h-2*margin))
-    bg=np.zeros((1,65),np.float64); fg=np.zeros((1,65),np.float64)
-    try:
-        cv2.grabCut(cv2.cvtColor(small,cv2.COLOR_RGB2BGR),mask,rect,bg,fg,4,cv2.GC_INIT_WITH_RECT)
-        alpha=np.where((mask==cv2.GC_FGD)|(mask==cv2.GC_PR_FGD),255,0).astype(np.uint8)
-        ratio=float(np.count_nonzero(alpha))/alpha.size
-        if not .08<ratio<.92: raise ValueError("ambiguous mask")
-        alpha=cv2.resize(alpha,(w,h),interpolation=cv2.INTER_CUBIC)
-        alpha=np.clip(alpha,0,255).astype(np.uint8)
-        alpha=cv2.GaussianBlur(alpha,(0,0),max(1.2,w/500))
-        # Keep soft edges, remove isolated mask speckles.
-        fg_layer=Image.fromarray(np.dstack((rgb,alpha)),"RGBA")
-    except Exception:
-        fg_layer=Image.new("RGBA",size,(0,0,0,0))
-    background=original.filter(ImageFilter.GaussianBlur(max(9,w//55)))
-    background=ImageEnhance.Brightness(background).enhance(.66)
-    tint=Image.new("RGB",size,(8,11,20))
-    background=Image.blend(background,tint,.16)
+    raw = upload.getvalue() if hasattr(upload, "getvalue") else upload.read()
+    cache_key = hashlib.sha1(raw + f"{size}:{palette}".encode()).hexdigest()
+    cached = (layer_cache or {}).get(cache_key)
     bg_path=work/f"bg_{index:02d}.jpg"; fg_path=work/f"fg_{index:02d}.png"
-    background.save(bg_path,quality=94)
-    fg_layer.save(fg_path)
+    if cached and cached[0].exists() and cached[1].exists():
+        import shutil as _shutil
+        _shutil.copyfile(cached[0], bg_path); _shutil.copyfile(cached[1], fg_path)
+    else:
+        with Image.open(io.BytesIO(raw)) as source: original=source.convert("RGB")
+        original=_crop(original,size); original=_grade(original,palette)
+        w,h=size
+        rgb=np.asarray(original)
+        # Lower-resolution segmentation is visually sufficient after feathering,
+        # and much faster on Streamlit's limited CPU.
+        small_w=min(420,w); small_h=max(1,int(h*small_w/w))
+        small=cv2.resize(rgb,(small_w,small_h),interpolation=cv2.INTER_AREA)
+        mask=np.zeros((small_h,small_w),np.uint8)
+        margin=max(4,int(min(small_w,small_h)*.12))
+        rect=(margin,margin,max(1,small_w-2*margin),max(1,small_h-2*margin))
+        bg=np.zeros((1,65),np.float64); fg=np.zeros((1,65),np.float64)
+        try:
+            cv2.grabCut(cv2.cvtColor(small,cv2.COLOR_RGB2BGR),mask,rect,bg,fg,2,cv2.GC_INIT_WITH_RECT)
+            alpha=np.where((mask==cv2.GC_FGD)|(mask==cv2.GC_PR_FGD),255,0).astype(np.uint8)
+            ratio=float(np.count_nonzero(alpha))/alpha.size
+            if not .08<ratio<.92: raise ValueError("ambiguous mask")
+            alpha=cv2.resize(alpha,(w,h),interpolation=cv2.INTER_CUBIC)
+            alpha=np.clip(alpha,0,255).astype(np.uint8)
+            alpha=cv2.GaussianBlur(alpha,(0,0),max(1.2,w/500))
+            fg_layer=Image.fromarray(np.dstack((rgb,alpha)),"RGBA")
+        except Exception:
+            fg_layer=Image.new("RGBA",size,(0,0,0,0))
+        background=original.filter(ImageFilter.GaussianBlur(max(9,w//55)))
+        background=ImageEnhance.Brightness(background).enhance(.66)
+        tint=Image.new("RGB",size,(8,11,20))
+        background=Image.blend(background,tint,.16)
+        background.save(bg_path,quality=92)
+        fg_layer.save(fg_path)
+        if layer_cache is not None: layer_cache[cache_key]=(bg_path,fg_path)
     title_path=work/f"title_{index:02d}.png"; _make_title_layer(overlay,size,"",title_path)
     light_path=work/f"light_{index:02d}.png"; _make_light(light_path,size,palette,index)
     return bg_path,fg_path,title_path,light_path
@@ -187,7 +198,7 @@ def _allocate_frames(storyboard: list[dict], total_frames: int) -> list[int]:
     return frames
 
 
-def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: int, title: str, soundtrack=None) -> str:
+def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: int, title: str, soundtrack=None, progress_callback=None) -> str:
     ffmpeg=find_ffmpeg()
     if not uploaded_files: raise RuntimeError("Загрузите хотя бы одно изображение.")
     if not storyboard: raise RuntimeError("Сначала создайте раскадровку.")
@@ -195,10 +206,11 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
     width,height=target_size(aspect); size=(width,height); work=Path(tempfile.mkdtemp(prefix="book_trailer_"))
     lookup={f"{i+1}. {file.name}":file for i,file in enumerate(uploaded_files)}
     frames_per_scene=_allocate_frames(storyboard,int(duration*fps))
-    clips=[]
+    clips=[]; layer_cache={}
     for i,(scene,frame_count) in enumerate(zip(storyboard,frames_per_scene)):
         ref=scene.get("reference",""); upload=lookup.get(ref,uploaded_files[min(i,len(uploaded_files)-1)])
-        bg,fg,title_layer,light=_prepare_layers(upload,work,i,size,scene.get("palette","drama"),scene.get("overlay",""))
+        if progress_callback: progress_callback((i+1)/(len(storyboard)+2), f"Готовим сцену {i+1} из {len(storyboard)}")
+        bg,fg,title_layer,light=_prepare_layers(upload,work,i,size,scene.get("palette","drama"),scene.get("overlay",""),layer_cache)
         atmosphere_path=work/f"atmosphere_{i:02d}.png"; _make_atmosphere(atmosphere_path,size,scene.get("atmosphere","none"),i+41)
         clip=work/f"scene_{i:02d}.mp4"; motion=scene.get("motion","slow_push")
         zoom={"slow_push":"min(zoom+0.0007,1.10)","slow_pull":"max(1.09-on*0.00055,1.0)",
@@ -228,9 +240,10 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
               "-loop","1","-framerate",str(fps),"-i",str(light),
               "-loop","1","-framerate",str(fps),"-i",str(atmosphere_path),
               "-filter_complex",graph,"-map","[out]","-frames:v",str(frame_count),"-r",str(fps),"-an",
-              "-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p",str(clip)])
+              "-c:v","libx264","-preset","ultrafast","-crf","22","-pix_fmt","yuv420p",str(clip)])
         clips.append(clip)
 
+    if progress_callback: progress_callback((len(storyboard)+1)/(len(storyboard)+2), "Собираем сцены и переходы")
     inputs=[]
     for clip in clips: inputs += ["-i",str(clip)]
     names=["fade","smoothleft","fadeblack","wipeleft","circleopen","fade"]
@@ -246,6 +259,7 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
     graph.append(f"[{current}]fade=t=in:st=0:d=0.35,fade=t=out:st={max(0,duration-.65):.3f}:d=0.65,tpad=stop_mode=clone:stop_duration={duration:.3f},trim=duration={duration:.3f},setpts=PTS-STARTPTS,format=yuv420p[outv]")
     _run([ffmpeg,"-y",*inputs,"-filter_complex",";".join(graph),"-map","[outv]","-t",str(duration),"-r",str(fps),"-an","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-movflags","+faststart",str(final)])
     output=final
+    if progress_callback: progress_callback(1.0, "Видео собрано")
     if soundtrack is not None:
         suffix=Path(getattr(soundtrack,"name","soundtrack.mp3")).suffix.lower()
         if suffix not in (".mp3",".wav",".m4a",".aac",".ogg"): raise RuntimeError("Поддерживаются MP3, WAV, M4A, AAC и OGG.")
