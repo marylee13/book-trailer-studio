@@ -68,9 +68,9 @@ if synopsis.strip():
     if soundtrack_upload is None and selected_track != "none":
         if selected_track == "auto":
             genre_defaults = {
-                "Фэнтези": "horizon", "Романтика": "quiet_room", "Триллер и детектив": "signal_lost",
-                "Ужасы": "beneath", "Фантастика": "signal_lost", "Исторический роман": "horizon",
-                "Драма": "old_photos", "Приключения": "horizon",
+                "Фэнтези": "pillow_waltz", "Романтика": "nocturne", "Триллер и детектив": "blackhole",
+                "Ужасы": "blackhole", "Фантастика": "galaxy", "Исторический роман": "nocturne",
+                "Драма": "nocturne", "Приключения": "orchestral",
             }
             selected_track = genre_defaults.get(genre, "quiet_room")
         try:
