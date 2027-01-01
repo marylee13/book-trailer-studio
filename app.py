@@ -21,6 +21,7 @@ st.markdown("""<style>
 if "render_path" not in st.session_state: st.session_state.render_path = None
 if "storyboard" not in st.session_state: st.session_state.storyboard = []
 if "last_fingerprint" not in st.session_state: st.session_state.last_fingerprint = ""
+if "render_fingerprint" not in st.session_state: st.session_state.render_fingerprint = ""
 
 try:
     find_ffmpeg(); st.caption("● Монтажный движок готов")
@@ -103,9 +104,10 @@ if synopsis.strip():
             try:
                 with st.spinner("Режиссура → монтаж → переходы → музыка. Собираем ваш фильм..."):
                     st.session_state.render_path=render_trailer(st.session_state.storyboard,uploads,aspect,duration,30,title,soundtrack=soundtrack)
+                    st.session_state.render_fingerprint=fingerprint
             except Exception as exc: st.error(f"Не удалось собрать ролик: {exc}")
 
-    if st.session_state.render_path and os.path.exists(st.session_state.render_path):
+    if st.session_state.render_path and st.session_state.render_fingerprint==fingerprint and os.path.exists(st.session_state.render_path):
         st.divider(); st.subheader("Ваш буктрейлер готов")
         st.video(st.session_state.render_path)
         with open(st.session_state.render_path,"rb") as video:
