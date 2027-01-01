@@ -9,7 +9,7 @@ A no-paid-API prototype for turning author-provided images into cinematic book t
 - Editable storyboard preview with per-scene reference assignment, camera movement, atmosphere, text overlays and relative scene timing.
 - Ken Burns-style zoom/pan, genre colour treatment, vignette and soft scene fades.
 - Optional soundtrack upload (MP3, WAV, M4A, AAC, OGG), looped to fit the selected duration with fade-in/fade-out.
-- Built-in instrumental soundtrack choices, automatically selected by genre or manually chosen; user uploads take priority. The starter catalogue uses CC0 1.0 tracks downloaded on demand from [AERIS CC0 Music](https://github.com/farmmer938-lgtm/aeris-cc0-music).
+- Built-in instrumental soundtrack choices, automatically selected by genre or manually chosen; user uploads take priority. The starter catalogue uses CC0 1.0 tracks downloaded on demand from [DURU-AI CC0 BGM](https://github.com/uncle-sheepsky/duru-ai-cc0-bgm).
 - Exact output duration and MP4 export in vertical, horizontal or square formats.
 
 ## Run locally
