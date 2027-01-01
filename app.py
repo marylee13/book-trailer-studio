@@ -13,7 +13,7 @@ def cached_builtin_track(track_id: str) -> bytes:
     return get_track(track_id)
 
 st.set_page_config(page_title="Book Trailer Studio", page_icon="🎬", layout="wide")
-st.caption("Монтажный движок: build 2027.01.01-fix6")
+st.caption("Монтажный движок: build 2027.01.01-fix7")
 st.caption(f"Загружен модуль: {os.path.realpath(ffmpeg_engine.__file__)}")
 st.markdown("""<style>
 .block-container{max-width:1080px;padding-top:1.5rem;padding-bottom:3rem}
@@ -133,7 +133,7 @@ if synopsis.strip():
                     st.session_state.render_path = ffmpeg_engine.render_trailer(*render_args, **render_kwargs)
                     st.session_state.render_fingerprint=fingerprint
                 progress_bar.progress(100, text="Буктрейлер готов")
-            except Exception as exc: st.error(f"Не удалось собрать ролик. Build: 2027.01.01-fix6 | Модуль: {os.path.realpath(ffmpeg_engine.__file__)} | Ошибка: {exc}")
+            except Exception as exc: st.error(f"Не удалось собрать ролик. Build: 2027.01.01-fix7 | Модуль: {os.path.realpath(ffmpeg_engine.__file__)} | Ошибка: {exc}")
 
     if st.session_state.render_path and st.session_state.render_fingerprint==fingerprint and os.path.exists(st.session_state.render_path):
         st.divider(); st.subheader("Ваш буктрейлер готов")
