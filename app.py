@@ -2,6 +2,8 @@ from __future__ import annotations
 import io, os
 import streamlit as st
 import rendering.ffmpeg_engine as ffmpeg_engine
+import importlib, inspect
+importlib.reload(ffmpeg_engine)
 from audio_library import BUILTIN_TRACKS, get_track
 from director.genre_profiles import GENRE_PROFILES, get_photo_guidance
 from director.storyboard import build_storyboard, MOTIONS
@@ -11,7 +13,7 @@ def cached_builtin_track(track_id: str) -> bytes:
     return get_track(track_id)
 
 st.set_page_config(page_title="Book Trailer Studio", page_icon="🎬", layout="wide")
-st.caption("Монтажный движок: build 2027.01.01-fix5")
+st.caption("Монтажный движок: build 2027.01.01-fix6")
 st.caption(f"Загружен модуль: {os.path.realpath(ffmpeg_engine.__file__)}")
 st.markdown("""<style>
 .block-container{max-width:1080px;padding-top:1.5rem;padding-bottom:3rem}
@@ -124,13 +126,14 @@ if synopsis.strip():
                 def update_progress(value, message):
                     progress_bar.progress(min(100, max(0, int(value * 100))), text=message)
                 with st.spinner("Идёт монтаж. Не закрывайте страницу до появления готового ролика."):
-                    st.session_state.render_path=ffmpeg_engine.render_trailer(
-                        st.session_state.storyboard,uploads,aspect,duration,24,title,
-                        soundtrack=soundtrack,progress_callback=update_progress
-                    )
+                    render_args = (st.session_state.storyboard, uploads, aspect, duration, 24, title)
+                    render_kwargs = {"soundtrack": soundtrack}
+                    if "progress_callback" in inspect.signature(ffmpeg_engine.render_trailer).parameters:
+                        render_kwargs["progress_callback"] = update_progress
+                    st.session_state.render_path = ffmpeg_engine.render_trailer(*render_args, **render_kwargs)
                     st.session_state.render_fingerprint=fingerprint
                 progress_bar.progress(100, text="Буктрейлер готов")
-            except Exception as exc: st.error(f"Не удалось собрать ролик. Build: 2027.01.01-fix5 | Модуль: {os.path.realpath(ffmpeg_engine.__file__)} | Ошибка: {exc}")
+            except Exception as exc: st.error(f"Не удалось собрать ролик. Build: 2027.01.01-fix6 | Модуль: {os.path.realpath(ffmpeg_engine.__file__)} | Ошибка: {exc}")
 
     if st.session_state.render_path and st.session_state.render_fingerprint==fingerprint and os.path.exists(st.session_state.render_path):
         st.divider(); st.subheader("Ваш буктрейлер готов")
