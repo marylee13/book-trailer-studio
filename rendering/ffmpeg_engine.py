@@ -67,10 +67,10 @@ def _prepare_image(upload, path: Path, size: tuple[int, int], palette: str, over
     im = ImageEnhance.Brightness(im).enhance(brightness)
     mask = Image.new("L", (w, h), 0)
     md = ImageDraw.Draw(mask)
-    md.ellipse((-w*.22, -h*.16, w*1.22, h*1.16), fill=175)
+    md.ellipse((-w*.22, -h*.16, w*1.22, h*1.16), fill=255)
     mask = mask.filter(ImageFilter.GaussianBlur(max(30, w//12)))
     dark = Image.new("RGB", (w, h), (5, 7, 12))
-    im = Image.composite(im, dark, Image.eval(mask, lambda p: 255-p))
+    im = Image.composite(im, dark, mask)
     if overlay.strip():
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(layer)
