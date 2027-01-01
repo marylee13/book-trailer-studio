@@ -88,9 +88,21 @@ def _compose_scene(upload, work: Path, index: int, size: tuple[int, int],
         base_path = base_cache[key]
     else:
         with Image.open(io.BytesIO(raw)) as source:
-            image = _grade(_crop(source.convert("RGB"), size), palette)
-        # A restrained dark tint gives typography contrast without costly layers.
-        image = Image.blend(image, Image.new("RGB", size, (8, 10, 18)), 0.10)
+            original = source.convert("RGB")
+        w, h = size
+        # Fill the canvas with a soft, darkened version of the photo, then
+        # place the complete original photo on top without cutting off faces.
+        background = _crop(original, size).filter(ImageFilter.GaussianBlur(max(18, w // 24)))
+        background = ImageEnhance.Brightness(background).enhance(0.58)
+        background = Image.blend(background, Image.new("RGB", size, (8, 10, 18)), 0.20)
+        foreground = _grade(original, palette)
+        scale = min(w / foreground.width, h / foreground.height)
+        new_size = (max(1, int(foreground.width * scale)), max(1, int(foreground.height * scale)))
+        foreground = foreground.resize(new_size, Image.Resampling.LANCZOS)
+        x = (w - new_size[0]) // 2
+        y = (h - new_size[1]) // 2
+        background.paste(foreground, (x, y))
+        image = background
         image.save(base_path, quality=88, optimize=False)
         if base_cache is not None:
             base_cache[key] = base_path
@@ -123,11 +135,7 @@ def _compose_scene(upload, work: Path, index: int, size: tuple[int, int],
             length = rng.randint(max(10, h // 90), max(16, h // 45))
             draw.line((x, y, x-length//5, y+length), fill=(185, 205, 225, 65), width=1)
 
-    # Gentle lower gradient keeps titles readable on both light and dark photos.
-    for j in range(48):
-        y = int(h * .62 + j * h * .38 / 48)
-        alpha = int(4 + 92 * (j / 47) ** 1.7)
-        draw.line((0, y, w, y), fill=(4, 5, 10, alpha), width=2)
+    # No raster stripe gradient: keep the lower image clean and artifact-free.
 
     if overlay and overlay.strip():
         font = _font(max(25, w // 20), True)
@@ -149,12 +157,6 @@ def _compose_scene(upload, work: Path, index: int, size: tuple[int, int],
                       stroke_width=1, stroke_fill=(35, 25, 24, 220))
             y += line_h + gap
 
-    # Subtle edge shading, prepared once per scene.
-    shade = Image.new("RGBA", size, (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shade)
-    sd.rectangle((0, 0, w, h), outline=(0, 0, 0, 55), width=max(8, w // 45))
-    shade = shade.filter(ImageFilter.GaussianBlur(max(10, w // 30)))
-    frame = Image.alpha_composite(frame, shade)
     output = work / f"scene_{index:02d}.jpg"
     frame.convert("RGB").save(output, quality=88, optimize=False)
     return output
@@ -221,13 +223,14 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         seconds = count / fps
         inputs.extend(["-loop", "1", "-framerate", str(fps), "-t", f"{seconds:.6f}", "-i", str(path)])
         motion = scene.get("motion", "slow_push")
+        # Very restrained movement prevents close crops on portraits and faces.
         zoom = {
-            "slow_push": "min(zoom+0.00065,1.08)",
-            "slow_pull": "max(1.07-on*0.0005,1.0)",
-            "pan_left": "1.055",
-            "pan_right": "1.055",
-            "drift": "min(zoom+0.00028,1.03)",
-        }.get(motion, "min(zoom+0.00065,1.08)")
+            "slow_push": "min(zoom+0.00022,1.035)",
+            "slow_pull": "max(1.025-on*0.00018,1.0)",
+            "pan_left": "1.018",
+            "pan_right": "1.018",
+            "drift": "min(zoom+0.00012,1.02)",
+        }.get(motion, "min(zoom+0.00022,1.035)")
         if motion == "pan_left":
             x = f"(iw-iw/zoom)*on/{max(1, count-1)}"
         elif motion == "pan_right":
