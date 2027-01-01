@@ -11,6 +11,7 @@ def cached_builtin_track(track_id: str) -> bytes:
     return get_track(track_id)
 
 st.set_page_config(page_title="Book Trailer Studio", page_icon="🎬", layout="wide")
+st.caption("Монтажный движок: build 2027.01.01-fix2")
 st.markdown("""<style>
 .block-container{max-width:1080px;padding-top:1.5rem;padding-bottom:3rem}
 .hero{padding:1.65rem 1.8rem;border-radius:20px;background:linear-gradient(120deg,#151722,#40304b 58%,#654653);color:#fff;margin-bottom:1.2rem}
