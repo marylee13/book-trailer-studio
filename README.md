@@ -2,25 +2,25 @@
 
 A no-paid-API prototype for turning author-provided images into cinematic book trailers using Streamlit, Pillow and FFmpeg.
 
-## MVP features
+## Product flow
 
-- Synopsis, genre and key-scene intake.
-- Local genre-based photo guidance shown before reference upload.
-- Editable storyboard preview with per-scene reference assignment, camera movement, atmosphere, text overlays and relative scene timing.
-- Ken Burns-style zoom/pan, genre colour treatment, vignette and soft scene fades.
-- Optional soundtrack upload (MP3, WAV, M4A, AAC, OGG), looped to fit the selected duration with fade-in/fade-out.
-- Built-in instrumental soundtrack choices, automatically selected by genre or manually chosen; user uploads take priority. The starter catalogue uses CC0 1.0 tracks downloaded on demand from [DURU-AI CC0 BGM](https://github.com/uncle-sheepsky/duru-ai-cc0-bgm).
-- Exact output duration and MP4 export in vertical, horizontal or square formats.
+- The author enters a title, synopsis and genre; no manual script or scene list is required.
+- The app recommends useful reference images before upload.
+- One main action directs and renders the trailer; manual scene editing is optional.
+- A local rule-based story planner creates a short arc from synopsis sentences.
+- The FFmpeg renderer applies genre grading, moving camera crops, subtle film grain, atmospheric layers, typography and varied cinematic transitions.
+- Built-in instrumental music is selected by genre, or the author can upload a soundtrack. The starter catalogue uses CC0 1.0 tracks from [DURU-AI CC0 BGM](https://github.com/uncle-sheepsky/duru-ai-cc0-bgm).
+- Exports MP4 in vertical, horizontal or square formats with exact duration.
 
 ## Run locally
 
-```bash
+\`\`\`bash
 pip install -r requirements.txt
 streamlit run app.py
-```
+\`\`\`
 
-FFmpeg must be installed and available on PATH. Streamlit Community Cloud installs it via `packages.txt`.
+FFmpeg must be installed and available on PATH. Streamlit Community Cloud installs it via \`packages.txt\`.
 
 ## Important limitations
 
-No AI model or paid API is used. Storyboard and photo suggestions are rule-based, not semantic AI analysis. The app does not generate new imagery or guarantee character identity. Atmospheric layers are procedural overlays applied to supplied images; they do not create new scene content. Authors can edit every scene and assign their own references.
+No AI model or paid API is used. Storyboard and photo suggestions are rule-based, not semantic AI analysis. The app does not generate new imagery or guarantee character identity. Effects and transitions improve the presentation of supplied images but do not turn still images into fully generated video footage.
