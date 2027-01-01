@@ -142,7 +142,7 @@ def _prepare_layers(upload, work: Path, index: int, size: tuple[int,int], palett
     small_w=min(720,w); small_h=max(1,int(h*small_w/w))
     small=cv2.resize(rgb,(small_w,small_h),interpolation=cv2.INTER_AREA)
     mask=np.zeros((small_h,small_w),np.uint8)
-    margin=max(2,int(min(small_w,small_h)*.035))
+    margin=max(4,int(min(small_w,small_h)*.12))
     rect=(margin,margin,max(1,small_w-2*margin),max(1,small_h-2*margin))
     bg=np.zeros((1,65),np.float64); fg=np.zeros((1,65),np.float64)
     try:
