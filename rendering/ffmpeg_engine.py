@@ -223,14 +223,14 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         seconds = count / fps
         inputs.extend(["-loop", "1", "-framerate", str(fps), "-t", f"{seconds:.6f}", "-i", str(path)])
         motion = scene.get("motion", "slow_push")
-        # Very restrained movement prevents close crops on portraits and faces.
+        # Smooth, visible camera movement without aggressive portrait cropping.
         zoom = {
-            "slow_push": "min(zoom+0.00022,1.035)",
-            "slow_pull": "max(1.025-on*0.00018,1.0)",
-            "pan_left": "1.018",
-            "pan_right": "1.018",
-            "drift": "min(zoom+0.00012,1.02)",
-        }.get(motion, "min(zoom+0.00022,1.035)")
+            "slow_push": "min(zoom+0.00034,1.052)",
+            "slow_pull": "max(1.045-on*0.00028,1.0)",
+            "pan_left": "1.035",
+            "pan_right": "1.035",
+            "drift": "min(zoom+0.00020,1.032)",
+        }.get(motion, "min(zoom+0.00034,1.052)")
         if motion == "pan_left":
             x = f"(iw-iw/zoom)*on/{max(1, count-1)}"
         elif motion == "pan_right":
@@ -238,23 +238,23 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         else:
             x = "iw/2-(iw/zoom/2)"
         y = "ih/2-(ih/zoom/2)"
-        scene_seconds = count / fps
-        transition = min(.32, max(.22, scene_seconds * .12))
         filters.append(
             f"[{i}:v]zoompan=z='{zoom}':x='{x}':y='{y}':d=1:"
             f"s={width}x{height}:fps={fps},fps={fps},"
             f"trim=end_frame={count},setsar=1,format=yuv420p,"
-            f"setpts=PTS-STARTPTS,"
-            f"fade=t=in:st=0:d={transition:.3f},"
-            f"fade=t=out:st={max(0, scene_seconds-transition):.3f}:d={transition:.3f}[v{i}]"
+            f"setpts=PTS-STARTPTS[v{i}]"
         )
 
     final = work / "book_trailer.mp4"
-    # xfade is unreliable on some Streamlit Cloud FFmpeg builds (it reports
-    # an undefined 1/0 frame rate even after fps normalization). Short fades
-    # to black keep scene changes cinematic while concat remains robust.
+    # Avoid fading every scene to black: those repeated dark dips look like
+    # pauses. Keep motion continuous and use only a restrained film-wide fade.
     concat_inputs = "".join(f"[v{i}]" for i in range(len(scene_paths)))
-    filters.append(f"{concat_inputs}concat=n={len(scene_paths)}:v=1:a=0,format=yuv420p[outv]")
+    filters.append(
+        f"{concat_inputs}concat=n={len(scene_paths)}:v=1:a=0,"
+        f"fade=t=in:st=0:d=0.45,"
+        f"fade=t=out:st={max(0, duration-.8):.3f}:d=0.8,"
+        f"format=yuv420p[outv]"
+    )
     _run([
         ffmpeg, "-y", *inputs, "-filter_complex", ";".join(filters),
         "-map", "[outv]", "-t", str(duration), "-r", str(fps), "-an",
