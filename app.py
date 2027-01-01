@@ -11,7 +11,7 @@ def cached_builtin_track(track_id: str) -> bytes:
     return get_track(track_id)
 
 st.set_page_config(page_title="Book Trailer Studio", page_icon="🎬", layout="wide")
-st.caption("Монтажный движок: build 2027.01.01-fix3")
+st.caption("Монтажный движок: build 2027.01.01-fix4")
 st.caption(f"Загружен модуль: {os.path.realpath(ffmpeg_engine.__file__)}")
 st.markdown("""<style>
 .block-container{max-width:1080px;padding-top:1.5rem;padding-bottom:3rem}
@@ -53,9 +53,25 @@ if synopsis.strip():
         for item in guidance:
             st.markdown(f"**{item['title']}** — {item['example']}")
             st.caption(item["why"])
-    uploads=st.file_uploader("Фотографии и иллюстрации (до 5 файлов)",type=["png","jpg","jpeg","webp"],accept_multiple_files=True,key="reference_uploads")
-    if len(uploads)>5:
-        st.warning("Используются первые пять изображений."); uploads=uploads[:5]
+    uploaded_now=st.file_uploader("Фотографии и иллюстрации (до 5 файлов)",type=["png","jpg","jpeg","webp"],accept_multiple_files=True,key="reference_uploads")
+    # Keep uploaded bytes in the session: some mobile/WebView reruns can return
+    # an empty uploader value on the button rerun even while the files look selected.
+    if uploaded_now:
+        st.session_state["_reference_upload_bytes"] = [(f.name, f.getvalue()) for f in uploaded_now[:5]]
+    cached_refs = st.session_state.get("_reference_upload_bytes", [])
+    uploads = uploaded_now[:5] if uploaded_now else []
+    if not uploads and cached_refs:
+        uploads = []
+        for filename, payload in cached_refs:
+            restored = io.BytesIO(payload)
+            restored.name = filename
+            uploads.append(restored)
+    if len(uploaded_now)>5:
+        st.warning("Используются первые пять изображений.")
+    if uploads:
+        st.caption(f"Изображений готово к монтажу: {len(uploads)}")
+    else:
+        st.warning("Изображения пока не переданы приложению. Выберите файлы ещё раз.")
     if uploads:
         cols=st.columns(min(5,len(uploads)))
         for i,file in enumerate(uploads): cols[i].image(file,caption=file.name,use_container_width=True)
@@ -96,7 +112,7 @@ if synopsis.strip():
     if st.button("🎬 Создать буктрейлер",type="primary",use_container_width=True):
         if not title.strip(): st.error("Введите название книги.")
         elif len(synopsis.strip())<40: st.error("Добавьте немного больше информации о сюжете — хотя бы несколько предложений.")
-        elif not uploads: st.error("Загрузите хотя бы одно изображение.")
+        elif not uploads: st.error(f"Приложение не получило изображения (видит файлов: {len(uploads)}). Повторно выберите фото в поле загрузки.")
         else:
             if not advanced or st.session_state.last_fingerprint!=fingerprint:
                 st.session_state.storyboard=build_storyboard(title,synopsis,key_scenes,genre,duration)
@@ -107,7 +123,7 @@ if synopsis.strip():
                 with st.spinner("Режиссура → монтаж → переходы → музыка. Собираем ваш фильм..."):
                     st.session_state.render_path=ffmpeg_engine.render_trailer(st.session_state.storyboard,uploads,aspect,duration,30,title,soundtrack=soundtrack)
                     st.session_state.render_fingerprint=fingerprint
-            except Exception as exc: st.error(f"Не удалось собрать ролик. Build: 2027.01.01-fix3 | Модуль: {os.path.realpath(ffmpeg_engine.__file__)} | Ошибка: {exc}")
+            except Exception as exc: st.error(f"Не удалось собрать ролик. Build: 2027.01.01-fix4 | Модуль: {os.path.realpath(ffmpeg_engine.__file__)} | Ошибка: {exc}")
 
     if st.session_state.render_path and st.session_state.render_fingerprint==fingerprint and os.path.exists(st.session_state.render_path):
         st.divider(); st.subheader("Ваш буктрейлер готов")
