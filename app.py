@@ -11,7 +11,7 @@ def cached_builtin_track(track_id: str) -> bytes:
     return get_track(track_id)
 
 st.set_page_config(page_title="Book Trailer Studio", page_icon="🎬", layout="wide")
-st.caption("Монтажный движок: build 2027.01.01-fix4")
+st.caption("Монтажный движок: build 2027.01.01-fix5")
 st.caption(f"Загружен модуль: {os.path.realpath(ffmpeg_engine.__file__)}")
 st.markdown("""<style>
 .block-container{max-width:1080px;padding-top:1.5rem;padding-bottom:3rem}
@@ -120,10 +120,17 @@ if synopsis.strip():
             palette=GENRE_PROFILES[genre]["palette"]
             for scene in st.session_state.storyboard: scene["palette"]=palette
             try:
-                with st.spinner("Режиссура → монтаж → переходы → музыка. Собираем ваш фильм..."):
-                    st.session_state.render_path=ffmpeg_engine.render_trailer(st.session_state.storyboard,uploads,aspect,duration,30,title,soundtrack=soundtrack)
+                progress_bar = st.progress(0, text="Готовим изображения и сцены…")
+                def update_progress(value, message):
+                    progress_bar.progress(min(100, max(0, int(value * 100))), text=message)
+                with st.spinner("Идёт монтаж. Не закрывайте страницу до появления готового ролика."):
+                    st.session_state.render_path=ffmpeg_engine.render_trailer(
+                        st.session_state.storyboard,uploads,aspect,duration,24,title,
+                        soundtrack=soundtrack,progress_callback=update_progress
+                    )
                     st.session_state.render_fingerprint=fingerprint
-            except Exception as exc: st.error(f"Не удалось собрать ролик. Build: 2027.01.01-fix4 | Модуль: {os.path.realpath(ffmpeg_engine.__file__)} | Ошибка: {exc}")
+                progress_bar.progress(100, text="Буктрейлер готов")
+            except Exception as exc: st.error(f"Не удалось собрать ролик. Build: 2027.01.01-fix5 | Модуль: {os.path.realpath(ffmpeg_engine.__file__)} | Ошибка: {exc}")
 
     if st.session_state.render_path and st.session_state.render_fingerprint==fingerprint and os.path.exists(st.session_state.render_path):
         st.divider(); st.subheader("Ваш буктрейлер готов")
