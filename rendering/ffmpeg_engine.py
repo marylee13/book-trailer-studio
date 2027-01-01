@@ -237,8 +237,9 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         y = "ih/2-(ih/zoom/2)"
         filters.append(
             f"[{i}:v]zoompan=z='{zoom}':x='{x}':y='{y}':d=1:"
-            f"s={width}x{height}:fps={fps},setsar=1,format=yuv420p,"
-            f"settb=AVTB,setpts=PTS-STARTPTS[v{i}]"
+            f"s={width}x{height}:fps={fps},fps={fps},"
+            f"trim=end_frame={count},setsar=1,format=yuv420p,"
+            f"settb=expr=1/{fps},setpts=N[v{i}]"
         )
 
     transitions = ["fade", "smoothleft", "fadeblack", "wipeleft", "circleopen"]
