@@ -58,12 +58,19 @@ if synopsis.strip():
             except Exception:
                 cols[i].warning("Не удалось показать файл")
     soundtrack_upload = st.file_uploader("Загрузить свою музыку (необязательно)", type=["mp3", "wav", "m4a", "aac", "ogg"], key="soundtrack_upload", help="Если загрузить свой файл, он будет использован вместо встроенной музыки.")
-    track_labels = {"none": "Без музыки", **{key: item["label"] for key, item in BUILTIN_TRACKS.items()}}
-    selected_track = st.selectbox("Или выбрать музыку из библиотеки", list(track_labels), format_func=lambda key: track_labels[key], index=0, key="builtin_track")
+    track_labels = {"auto": "Автоматически подобрать по жанру", "none": "Без музыки", **{key: item["label"] for key, item in BUILTIN_TRACKS.items()}}
+    selected_track = st.selectbox("Фоновая музыка", list(track_labels), format_func=lambda key: track_labels[key], index=0, key="builtin_track")
     soundtrack = soundtrack_upload
     if soundtrack_upload is None and selected_track != "none":
+        if selected_track == "auto":
+            genre_defaults = {
+                "Фэнтези": "horizon", "Романтика": "quiet_room", "Триллер и детектив": "signal_lost",
+                "Ужасы": "beneath", "Фантастика": "signal_lost", "Исторический роман": "horizon",
+                "Драма": "old_photos", "Приключения": "horizon",
+            }
+            selected_track = genre_defaults.get(genre, "quiet_room")
         try:
-            track_data = get_track(selected_track)
+            track_data = cached_builtin_track(selected_track)
             soundtrack = io.BytesIO(track_data)
             soundtrack.name = BUILTIN_TRACKS[selected_track]["filename"]
             st.audio(track_data, format="audio/mp3")
