@@ -259,7 +259,7 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
     graph.append(f"[{current}]fade=t=in:st=0:d=0.35,fade=t=out:st={max(0,duration-.65):.3f}:d=0.65,tpad=stop_mode=clone:stop_duration={duration:.3f},trim=duration={duration:.3f},setpts=PTS-STARTPTS,format=yuv420p[outv]")
     _run([ffmpeg,"-y",*inputs,"-filter_complex",";".join(graph),"-map","[outv]","-t",str(duration),"-r",str(fps),"-an","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-movflags","+faststart",str(final)])
     output=final
-    if progress_callback: progress_callback(1.0, "Видео собрано")
+    if progress_callback: progress_callback(0.94 if soundtrack is not None else 1.0, "Видео собрано" if soundtrack is None else "Добавляем музыку")
     if soundtrack is not None:
         suffix=Path(getattr(soundtrack,"name","soundtrack.mp3")).suffix.lower()
         if suffix not in (".mp3",".wav",".m4a",".aac",".ogg"): raise RuntimeError("Поддерживаются MP3, WAV, M4A, AAC и OGG.")
@@ -268,4 +268,5 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         af=f"volume=0.78,afade=t=in:st=0:d=1.0,afade=t=out:st={fade_start:.3f}:d=1.4"
         _run([ffmpeg,"-y","-i",str(final),"-stream_loop","-1","-i",str(audio),"-map","0:v:0","-map","1:a:0","-t",str(duration),"-c:v","copy","-af",af,"-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart",str(muxed)])
         output=muxed
+    if progress_callback: progress_callback(1.0, "Буктрейлер готов")
     return str(output)
