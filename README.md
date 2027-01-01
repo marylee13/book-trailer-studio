@@ -8,7 +8,7 @@ A no-paid-API prototype for turning author-provided images into cinematic book t
 - The app recommends useful reference images before upload.
 - One main action directs and renders the trailer; manual scene editing is optional.
 - A local rule-based story planner creates a short arc from synopsis sentences.
-- The FFmpeg renderer applies genre grading, moving camera crops, subtle film grain, atmospheric layers, typography and varied cinematic transitions.
+- The FFmpeg renderer uses OpenCV GrabCut to attempt automatic foreground/background separation, then builds a restrained 2.5D composition with a softened background, independently moving foreground, moving light bloom, atmospheric layers, layered typography, film grain and varied cinematic transitions. Segmentation is heuristic and can fall back to a full-frame composition on ambiguous images.
 - Built-in instrumental music is selected by genre, or the author can upload a soundtrack. The starter catalogue uses CC0 1.0 tracks from [DURU-AI CC0 BGM](https://github.com/uncle-sheepsky/duru-ai-cc0-bgm).
 - Exports MP4 in vertical, horizontal or square formats with exact duration.
 
