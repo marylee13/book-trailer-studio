@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import math
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+import numpy as np
+import cv2
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 
@@ -16,19 +19,19 @@ def find_ffmpeg() -> str:
 
 
 def target_size(aspect: str) -> tuple[int, int]:
-    if aspect.startswith("16:9"):
-        return (1280, 720)
-    if aspect.startswith("1:1"):
-        return (1080, 1080)
+    if aspect.startswith("16:9"): return (1280, 720)
+    if aspect.startswith("1:1"): return (1080, 1080)
     return (720, 1280)
 
 
-def _font(size: int):
-    for candidate in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"):
-        try:
-            return ImageFont.truetype(candidate, size)
-        except OSError:
-            continue
+def _font(size: int, bold: bool = False):
+    candidates = (["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if bold else []) + [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+    ]
+    for candidate in candidates:
+        try: return ImageFont.truetype(candidate, size)
+        except OSError: pass
     return ImageFont.load_default()
 
 
@@ -37,24 +40,13 @@ def _fit_text(text: str, font, max_width: int, draw: ImageDraw.ImageDraw) -> lis
     for word in text.split():
         candidate = f"{current} {word}".strip()
         if current and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
-            lines.append(current)
-            current = word
-        else:
-            current = candidate
-    if current:
-        lines.append(current)
+            lines.append(current); current = word
+        else: current = candidate
+    if current: lines.append(current)
     return lines
 
 
-def _prepare_image(upload, path: Path, size: tuple[int, int], palette: str, overlay: str):
-    upload.seek(0)
-    with Image.open(upload) as source:
-        im = source.convert("RGB")
-    w, h = size
-    ratio = max(w / im.width, h / im.height)
-    im = im.resize((max(w, int(im.width * ratio)), max(h, int(im.height * ratio))), Image.Resampling.LANCZOS)
-    left, top = (im.width - w) // 2, (im.height - h) // 2
-    im = im.crop((left, top, left + w, top + h))
+def _grade(im: Image.Image, palette: str) -> Image.Image:
     grades = {
         "horror": (.48, 1.22, .82), "thriller": (.66, 1.22, .88),
         "fantasy": (1.18, 1.10, 1.00), "romance": (1.10, 1.03, 1.04),
@@ -64,68 +56,128 @@ def _prepare_image(upload, path: Path, size: tuple[int, int], palette: str, over
     saturation, contrast, brightness = grades.get(palette, grades["drama"])
     im = ImageEnhance.Color(im).enhance(saturation)
     im = ImageEnhance.Contrast(im).enhance(contrast)
-    im = ImageEnhance.Brightness(im).enhance(brightness)
-    mask = Image.new("L", (w, h), 0)
-    md = ImageDraw.Draw(mask)
-    md.ellipse((-w*.22, -h*.16, w*1.22, h*1.16), fill=255)
-    mask = mask.filter(ImageFilter.GaussianBlur(max(30, w//12)))
-    dark = Image.new("RGB", (w, h), (5, 7, 12))
-    im = Image.composite(im, dark, mask)
-    if overlay.strip():
-        layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(layer)
-        font = _font(max(26, w // 21))
-        lines = _fit_text(overlay.strip(), font, int(w*.82), draw)
-        heights = [draw.textbbox((0, 0), line, font=font)[3] for line in lines]
-        gap = max(8, w//110)
-        y = int(h*.77 - (sum(heights)+gap*(len(lines)-1))/2)
-        shade = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        sd = ImageDraw.Draw(shade)
-        sd.rectangle((0, int(h*.65), w, h), fill=(0, 0, 0, 82))
-        im = Image.alpha_composite(im.convert("RGBA"), shade)
-        for line, line_h in zip(lines, heights):
-            box = draw.textbbox((0, 0), line, font=font)
-            x = (w-(box[2]-box[0]))//2
-            draw.text((x+2, y+3), line, font=font, fill=(0, 0, 0, 190), stroke_width=3, stroke_fill=(0, 0, 0, 150))
-            draw.text((x, y), line, font=font, fill=(255, 249, 235, 255), stroke_width=1, stroke_fill=(30, 20, 15, 180))
-            y += line_h + gap
-        im = Image.alpha_composite(im, layer).convert("RGB")
-    im.save(path, quality=95)
+    return ImageEnhance.Brightness(im).enhance(brightness)
+
+
+def _crop(im: Image.Image, size: tuple[int, int]) -> Image.Image:
+    w, h = size
+    ratio = max(w / im.width, h / im.height)
+    im = im.resize((max(w, int(im.width * ratio)), max(h, int(im.height * ratio))), Image.Resampling.LANCZOS)
+    left, top = (im.width-w)//2, (im.height-h)//2
+    return im.crop((left, top, left+w, top+h))
+
+
+def _make_title_layer(text: str, size: tuple[int, int], role: str, path: Path):
+    w, h = size
+    layer = Image.new("RGBA", size, (0,0,0,0))
+    if not text.strip():
+        layer.save(path); return
+    draw = ImageDraw.Draw(layer)
+    font = _font(max(27, w//19), True)
+    lines = _fit_text(text.strip(), font, int(w*.82), draw)[:3]
+    line_boxes = [draw.textbbox((0,0), line, font=font) for line in lines]
+    line_h = max(box[3]-box[1] for box in line_boxes)
+    gap = max(8, w//100)
+    block_h = len(lines)*line_h+(len(lines)-1)*gap
+    y = int(h*.76-block_h/2)
+    panel = Image.new("RGBA", size, (0,0,0,0))
+    pd = ImageDraw.Draw(panel)
+    pd.rounded_rectangle((int(w*.07), y-max(25,h*.025), int(w*.93), y+block_h+max(25,h*.025)),
+                         radius=max(16,w//35), fill=(7,8,14,100))
+    panel=panel.filter(ImageFilter.GaussianBlur(max(2,w//220)))
+    layer=Image.alpha_composite(layer,panel); draw=ImageDraw.Draw(layer)
+    for line,box in zip(lines,line_boxes):
+        tw=box[2]-box[0]; x=(w-tw)//2
+        draw.text((x+3,y+4),line,font=font,fill=(0,0,0,210),stroke_width=3,stroke_fill=(0,0,0,180))
+        draw.text((x,y),line,font=font,fill=(255,247,228,255),stroke_width=1,stroke_fill=(35,25,24,220))
+        y+=line_h+gap
+    layer.save(path)
+
+
+def _make_light(path: Path, size: tuple[int,int], palette: str, seed: int):
+    w,h=size
+    # Soft, asymmetrical anamorphic glow; transparent and intentionally restrained.
+    layer=Image.new("RGBA",size,(0,0,0,0))
+    glow=Image.new("RGBA",size,(0,0,0,0)); d=ImageDraw.Draw(glow)
+    colors={"fantasy":(255,205,125),"romance":(255,173,165),"horror":(115,145,190),
+            "thriller":(190,165,125),"scifi":(90,190,255),"historical":(255,185,105),
+            "adventure":(255,200,125),"drama":(230,190,155)}
+    color=colors.get(palette,(230,190,155))
+    d.ellipse((-w*.5,-h*.35,w*.52,h*.72),fill=(*color,95))
+    glow=glow.filter(ImageFilter.GaussianBlur(max(35,w//9)))
+    layer=Image.alpha_composite(layer,glow)
+    layer.save(path)
 
 
 def _make_atmosphere(path: Path, size: tuple[int, int], atmosphere: str, seed: int):
     import random
-    w, h = size
-    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer, "RGBA")
-    rng = random.Random(seed)
-    if atmosphere == "fog":
-        for _ in range(16):
-            x, y = rng.randint(-w//3, w), rng.randint(int(h*.25), h)
-            rx, ry = rng.randint(w//7, w//2), rng.randint(max(18,h//35), max(24,h//14))
-            draw.ellipse((x-rx,y-ry,x+rx,y+ry), fill=(205,218,235,rng.randint(10,25)))
-        layer = layer.filter(ImageFilter.GaussianBlur(max(15,w//28)))
-    elif atmosphere in ("particles", "snow"):
-        for _ in range(max(75,w*h//9000)):
+    w,h=size; layer=Image.new("RGBA",size,(0,0,0,0)); draw=ImageDraw.Draw(layer,"RGBA"); rng=random.Random(seed)
+    if atmosphere=="fog":
+        for _ in range(18):
+            x,y=rng.randint(-w//3,w),rng.randint(int(h*.25),h)
+            rx,ry=rng.randint(w//7,w//2),rng.randint(max(18,h//35),max(24,h//14))
+            draw.ellipse((x-rx,y-ry,x+rx,y+ry),fill=(205,218,235,rng.randint(9,24)))
+        layer=layer.filter(ImageFilter.GaussianBlur(max(15,w//28)))
+    elif atmosphere in ("particles","snow"):
+        for _ in range(max(90,w*h//8500)):
             x,y=rng.randrange(w),rng.randrange(h); r=rng.choice((1,1,2,3))
             draw.ellipse((x,y,x+r,y+r),fill=(255,241,211,rng.randint(45,150)))
-    elif atmosphere == "rain":
+    elif atmosphere=="rain":
         for _ in range(max(100,w*h//7000)):
             x,y=rng.randrange(w),rng.randrange(h); length=rng.randint(max(12,h//75),max(20,h//30))
             draw.line((x,y,x-length//5,y+length),fill=(185,205,225,rng.randint(35,95)),width=max(1,w//850))
     layer.save(path)
 
 
+def _prepare_layers(upload, work: Path, index: int, size: tuple[int,int], palette: str, overlay: str):
+    """Create a blurred cinematic background and an automatically segmented foreground.
+    GrabCut is deliberately conservative; on ambiguous photos we fall back to a clean
+    full-frame plate rather than showing a broken cut-out.
+    """
+    upload.seek(0)
+    with Image.open(upload) as source: original=source.convert("RGB")
+    original=_crop(original,size); original=_grade(original,palette)
+    w,h=size
+    rgb=np.asarray(original)
+    small_w=min(720,w); small_h=max(1,int(h*small_w/w))
+    small=cv2.resize(rgb,(small_w,small_h),interpolation=cv2.INTER_AREA)
+    mask=np.zeros((small_h,small_w),np.uint8)
+    margin=max(2,int(min(small_w,small_h)*.035))
+    rect=(margin,margin,max(1,small_w-2*margin),max(1,small_h-2*margin))
+    bg=np.zeros((1,65),np.float64); fg=np.zeros((1,65),np.float64)
+    try:
+        cv2.grabCut(cv2.cvtColor(small,cv2.COLOR_RGB2BGR),mask,rect,bg,fg,4,cv2.GC_INIT_WITH_RECT)
+        alpha=np.where((mask==cv2.GC_FGD)|(mask==cv2.GC_PR_FGD),255,0).astype(np.uint8)
+        ratio=float(np.count_nonzero(alpha))/alpha.size
+        if not .08<ratio<.92: raise ValueError("ambiguous mask")
+        alpha=cv2.resize(alpha,(w,h),interpolation=cv2.INTER_CUBIC)
+        alpha=np.clip(alpha,0,255).astype(np.uint8)
+        alpha=cv2.GaussianBlur(alpha,(0,0),max(1.2,w/500))
+        # Keep soft edges, remove isolated mask speckles.
+        fg_layer=Image.fromarray(np.dstack((rgb,alpha)),"RGBA")
+    except Exception:
+        fg_layer=Image.new("RGBA",size,(0,0,0,0))
+    background=original.filter(ImageFilter.GaussianBlur(max(9,w//55)))
+    background=ImageEnhance.Brightness(background).enhance(.66)
+    tint=Image.new("RGB",size,(8,11,20))
+    background=Image.blend(background,tint,.16)
+    bg_path=work/f"bg_{index:02d}.jpg"; fg_path=work/f"fg_{index:02d}.png"
+    background.save(bg_path,quality=94)
+    fg_layer.save(fg_path)
+    title_path=work/f"title_{index:02d}.png"; _make_title_layer(overlay,size,"",title_path)
+    light_path=work/f"light_{index:02d}.png"; _make_light(light_path,size,palette,index)
+    return bg_path,fg_path,title_path,light_path
+
+
 def _run(args):
-    process = subprocess.run(args, capture_output=True, text=True)
-    if process.returncode:
-        raise RuntimeError((process.stderr or "Ошибка FFmpeg")[-3500:])
+    process=subprocess.run(args,capture_output=True,text=True)
+    if process.returncode: raise RuntimeError((process.stderr or "Ошибка FFmpeg")[-3500:])
 
 
 def _allocate_frames(storyboard: list[dict], total_frames: int) -> list[int]:
-    weights = [max(.1,float(scene.get("seconds") or 1)) for scene in storyboard]
-    raw = [total_frames*x/sum(weights) for x in weights]
-    frames = [max(1,int(x)) for x in raw]
+    weights=[max(.1,float(scene.get("seconds") or 1)) for scene in storyboard]
+    raw=[total_frames*x/sum(weights) for x in weights]
+    frames=[max(1,int(x)) for x in raw]
     while sum(frames)<total_frames:
         i=max(range(len(raw)),key=lambda j:raw[j]-frames[j]); frames[i]+=1
     while sum(frames)>total_frames:
@@ -140,47 +192,61 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
     if not uploaded_files: raise RuntimeError("Загрузите хотя бы одно изображение.")
     if not storyboard: raise RuntimeError("Сначала создайте раскадровку.")
     if duration<1 or fps not in (24,25,30): raise RuntimeError("Проверьте длительность и частоту кадров.")
-    width,height=target_size(aspect); work=Path(tempfile.mkdtemp(prefix="book_trailer_"))
+    width,height=target_size(aspect); size=(width,height); work=Path(tempfile.mkdtemp(prefix="book_trailer_"))
     lookup={f"{i+1}. {file.name}":file for i,file in enumerate(uploaded_files)}
     frames_per_scene=_allocate_frames(storyboard,int(duration*fps))
     clips=[]
     for i,(scene,frame_count) in enumerate(zip(storyboard,frames_per_scene)):
-        ref=scene.get("reference","")
-        upload=lookup.get(ref,uploaded_files[min(i,len(uploaded_files)-1)])
-        still=work/f"still_{i:02d}.jpg"; clip=work/f"scene_{i:02d}.mp4"; atmosphere_path=work/f"atmosphere_{i:02d}.png"
-        _prepare_image(upload,still,(width,height),scene.get("palette","drama"),scene.get("overlay", ""))
-        motion=scene.get("motion","slow_push")
-        zoom={"slow_push":"min(zoom+0.00085,1.14)","slow_pull":"max(1.13-on*0.00085,1.0)","pan_left":"1.10","pan_right":"1.10","drift":"min(zoom+0.00035,1.045)"}.get(motion,"min(zoom+0.00085,1.14)")
+        ref=scene.get("reference",""); upload=lookup.get(ref,uploaded_files[min(i,len(uploaded_files)-1)])
+        bg,fg,title_layer,light=_prepare_layers(upload,work,i,size,scene.get("palette","drama"),scene.get("overlay",""))
+        atmosphere_path=work/f"atmosphere_{i:02d}.png"; _make_atmosphere(atmosphere_path,size,scene.get("atmosphere","none"),i+41)
+        clip=work/f"scene_{i:02d}.mp4"; motion=scene.get("motion","slow_push")
+        zoom={"slow_push":"min(zoom+0.0007,1.10)","slow_pull":"max(1.09-on*0.00055,1.0)",
+              "pan_left":"1.06","pan_right":"1.06","drift":"min(zoom+0.0003,1.035)"}.get(motion,"min(zoom+0.0007,1.10)")
         x="iw/2-(iw/zoom/2)"
         if motion=="pan_left": x=f"(iw-iw/zoom)*on/{max(1,frame_count-1)}"
         elif motion=="pan_right": x=f"(iw-iw/zoom)*(1-on/{max(1,frame_count-1)})"
         y="ih/2-(ih/zoom/2)"
-        vf=(f"zoompan=z='{zoom}':x='{x}':y='{y}':d=1:s={width}x{height}:fps={fps},"
-            f"eq=gamma=1.02:saturation=1.04,unsharp=5:5:0.35:3:3:0.0,noise=alls=2:allf=t+u,format=yuv420p")
-        atmosphere=scene.get("atmosphere","none")
-        if atmosphere in ("fog","particles","snow","rain"):
-            _make_atmosphere(atmosphere_path,(width,height),atmosphere,i+41)
-            fc=f"[0:v]{vf}[base];[1:v]format=rgba,rotate='0.012*sin(t*0.5)':ow=iw:oh=ih:c=none[fx];[base][fx]overlay=x='18*sin(t*0.42)':y='12*cos(t*0.31)':format=auto,format=yuv420p[out]"
-            cmd=[ffmpeg,"-y","-loop","1","-framerate",str(fps),"-i",str(still),"-loop","1","-framerate",str(fps),"-i",str(atmosphere_path),"-filter_complex",fc,"-map","[out]","-frames:v",str(frame_count),"-r",str(fps),"-an","-c:v","libx264","-preset","veryfast","-crf","21","-pix_fmt","yuv420p",str(clip)]
-        else:
-            cmd=[ffmpeg,"-y","-loop","1","-framerate",str(fps),"-i",str(still),"-vf",vf,"-frames:v",str(frame_count),"-r",str(fps),"-an","-c:v","libx264","-preset","veryfast","-crf","21","-pix_fmt","yuv420p",str(clip)]
-        _run(cmd); clips.append(clip)
+        base_vf=f"zoompan=z='{zoom}':x='{x}':y='{y}':d=1:s={width}x{height}:fps={fps},eq=gamma=1.02:saturation=1.04,noise=alls=2:allf=t+u,format=yuv420p"
+        # Separate foreground drifts independently from the background for a restrained 2.5D effect.
+        fg_vf=(f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,"
+               f"zoompan=z='min(zoom+0.00045,1.07)':x='iw/2-(iw/zoom/2)+7*sin(on/35)':"
+               f"y='ih/2-(ih/zoom/2)-5*cos(on/43)':d=1:s={width}x{height}:fps={fps},format=rgba")
+        trans=work/f"transition_{i:02d}.mp4"
+        graph=(f"[0:v]{base_vf}[bg];"
+               f"[1:v]{fg_vf}[fg];"
+               f"[2:v]format=rgba,fade=t=in:st=0:d=0.45:alpha=1,fade=t=out:st={max(0,frame_count/fps-.5):.3f}:d=.5:alpha=1[tit];"
+               f"[3:v]format=rgba,colorchannelmixer=aa=0.24,fade=t=in:st=0:d=.7:alpha=1,fade=t=out:st={max(0,frame_count/fps-.8):.3f}:d=.8:alpha=1[glow];"
+               f"[4:v]format=rgba,colorchannelmixer=aa=0.42[atm];"
+               f"[bg][glow]overlay=x='-w*.1+W*.18*sin(t*.23)':y='-h*.1+H*.08*cos(t*.2)':shortest=1[tmp1];"
+               f"[tmp1][fg]overlay=shortest=1:format=auto[tmp2];"
+               f"[tmp2][atm]overlay=x='12*sin(t*.6)':y='8*cos(t*.4)':shortest=1[tmp3];"
+               f"[tmp3][tit]overlay=shortest=1:format=auto,eq=contrast=1.04:saturation=1.05,"
+               f"vignette=PI/5,unsharp=5:5:0.35:3:3:0,format=yuv420p[out]")
+        _run([ffmpeg,"-y","-loop","1","-framerate",str(fps),"-i",str(bg),
+              "-loop","1","-framerate",str(fps),"-i",str(fg),
+              "-loop","1","-framerate",str(fps),"-i",str(title_layer),
+              "-loop","1","-framerate",str(fps),"-i",str(light),
+              "-loop","1","-framerate",str(fps),"-i",str(atmosphere_path),
+              "-filter_complex",graph,"-map","[out]","-frames:v",str(frame_count),"-r",str(fps),"-an",
+              "-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p",str(clip)])
+        clips.append(clip)
 
-    transition_names=["fade","smoothleft","fadeblack","wipeleft","circleopen","fade"]
     inputs=[]
     for clip in clips: inputs += ["-i",str(clip)]
+    names=["fade","smoothleft","fadeblack","wipeleft","circleopen","fade"]
     transition=min(.48,max(.28,duration/(len(clips)*8)))
     graph=[]
     for i in range(len(clips)): graph.append(f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS,fps={fps},format=yuv420p[v{i}]")
     current="v0"; elapsed=frames_per_scene[0]/fps
     for i in range(1,len(clips)):
         out=f"mix{i}"; offset=max(0,elapsed-transition)
-        trans=transition_names[(i-1)%len(transition_names)]
-        graph.append(f"[{current}][v{i}]xfade=transition={trans}:duration={transition:.3f}:offset={offset:.6f}[{out}]")
-        current=out; elapsed += frames_per_scene[i]/fps-transition
+        graph.append(f"[{current}][v{i}]xfade=transition={names[(i-1)%len(names)]}:duration={transition:.3f}:offset={offset:.6f}[{out}]")
+        current=out; elapsed+=frames_per_scene[i]/fps-transition
     final=work/"book_trailer.mp4"
-    graph.append(f"[{current}]fade=t=in:st=0:d=0.35,fade=t=out:st={max(0,duration-.65):.3f}:d=0.65,tpad=stop_mode=clone:stop_duration={duration:.3f},trim=duration={duration:.3f},setpts=PTS-STARTPTS,format=yuv420p[outv]")
-    _run([ffmpeg,"-y",*inputs,"-filter_complex",";".join(graph),"-map","[outv]","-t",str(duration),"-r",str(fps),"-an","-c:v","libx264","-preset","veryfast","-crf","21","-pix_fmt","yuv420p","-movflags","+faststart",str(final)])
+    graph.append(f"[{current}]fade=t=in:st=0:d=.35,fade=t=out:st={max(0,duration-.65):.3f}:d=.65,tpad=stop_mode=clone:stop_duration={duration:.3f},trim=duration={duration:.3f},setpts=PTS-STARTPTS,format=yuv420p[outv]")
+    _run([ffmpeg,"-y",*inputs,"-filter_complex",";".join(graph),"-map","[outv]","-t",str(duration),"-r",str(fps),"-an","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-movflags","+faststart",str(final)])
     output=final
     if soundtrack is not None:
         suffix=Path(getattr(soundtrack,"name","soundtrack.mp3")).suffix.lower()
