@@ -1,6 +1,9 @@
 from __future__ import annotations
 import os
+import io
+import urllib.request
 import streamlit as st
+from audio_library import BUILTIN_TRACKS, get_track
 from director.genre_profiles import GENRE_PROFILES, get_photo_guidance
 from director.storyboard import build_storyboard, MOTIONS
 from rendering.ffmpeg_engine import render_trailer, find_ffmpeg
@@ -54,7 +57,19 @@ if synopsis.strip():
                 cols[i].image(file, caption=f"{i + 1}. {file.name}", use_container_width=True)
             except Exception:
                 cols[i].warning("Не удалось показать файл")
-    soundtrack = st.file_uploader("Музыкальное сопровождение (необязательно)", type=["mp3", "wav", "m4a", "aac", "ogg"], key="soundtrack_upload", help="Музыка автоматически подгоняется под длительность ролика и плавно затихает в конце.")
+    soundtrack_upload = st.file_uploader("Загрузить свою музыку (необязательно)", type=["mp3", "wav", "m4a", "aac", "ogg"], key="soundtrack_upload", help="Если загрузить свой файл, он будет использован вместо встроенной музыки.")
+    track_labels = {"none": "Без музыки", **{key: item["label"] for key, item in BUILTIN_TRACKS.items()}}
+    selected_track = st.selectbox("Или выбрать музыку из библиотеки", list(track_labels), format_func=lambda key: track_labels[key], index=0, key="builtin_track")
+    soundtrack = soundtrack_upload
+    if soundtrack_upload is None and selected_track != "none":
+        try:
+            track_data = get_track(selected_track)
+            soundtrack = io.BytesIO(track_data)
+            soundtrack.name = BUILTIN_TRACKS[selected_track]["filename"]
+            st.audio(track_data, format="audio/mp3")
+            st.caption("Встроенная музыка из CC0-библиотеки — её можно использовать в роликах без указания авторства.")
+        except Exception as exc:
+            st.warning(f"Не удалось загрузить встроенную музыку: {exc}. Можно загрузить собственный файл или собрать ролик без музыки.")
 
     if st.button("Создать предварительную раскадровку", type="primary", use_container_width=True):
         if not title.strip():
