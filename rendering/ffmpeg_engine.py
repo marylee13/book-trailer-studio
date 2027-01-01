@@ -209,10 +209,8 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         y="ih/2-(ih/zoom/2)"
         base_vf=f"zoompan=z='{zoom}':x='{x}':y='{y}':d=1:s={width}x{height}:fps={fps},eq=gamma=1.02:saturation=1.04,noise=alls=2:allf=t+u,format=yuv420p"
         # Separate foreground drifts independently from the background for a restrained 2.5D effect.
-        fg_vf=(f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,"
-               f"zoompan=z='min(zoom+0.00045,1.07)':x='iw/2-(iw/zoom/2)+7*sin(on/35)':"
-               f"y='ih/2-(ih/zoom/2)-5*cos(on/43)':d=1:s={width}x{height}:fps={fps},format=rgba")
+        fg_vf=(f"format=rgba,scale=w='iw*(1+0.018*sin(t*0.55))':"
+               f"h='ih*(1+0.018*sin(t*0.55))':eval=frame,format=rgba")
         trans=work/f"transition_{i:02d}.mp4"
         graph=(f"[0:v]{base_vf}[bg];"
                f"[1:v]{fg_vf}[fg];"
@@ -220,7 +218,7 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
                f"[3:v]format=rgba,colorchannelmixer=aa=0.24,fade=t=in:st=0:d=.7:alpha=1,fade=t=out:st={max(0,frame_count/fps-.8):.3f}:d=.8:alpha=1[glow];"
                f"[4:v]format=rgba,colorchannelmixer=aa=0.42[atm];"
                f"[bg][glow]overlay=x='-w*.1+W*.18*sin(t*.23)':y='-h*.1+H*.08*cos(t*.2)':shortest=1[tmp1];"
-               f"[tmp1][fg]overlay=shortest=1:format=auto[tmp2];"
+               f"[tmp1][fg]overlay=x='(W-w)/2+7*sin(t*1.1)':y='(H-h)/2-5*cos(t*.8)':shortest=1:format=auto[tmp2];"
                f"[tmp2][atm]overlay=x='12*sin(t*.6)':y='8*cos(t*.4)':shortest=1[tmp3];"
                f"[tmp3][tit]overlay=shortest=1:format=auto,eq=contrast=1.04:saturation=1.05,"
                f"vignette=PI/5,unsharp=5:5:0.35:3:3:0,format=yuv420p[out]")
