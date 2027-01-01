@@ -235,34 +235,23 @@ def render_trailer(storyboard, uploaded_files, aspect: str, duration: int, fps: 
         else:
             x = "iw/2-(iw/zoom/2)"
         y = "ih/2-(ih/zoom/2)"
+        scene_seconds = count / fps
+        transition = min(.32, max(.22, scene_seconds * .12))
         filters.append(
             f"[{i}:v]zoompan=z='{zoom}':x='{x}':y='{y}':d=1:"
             f"s={width}x{height}:fps={fps},fps={fps},"
             f"trim=end_frame={count},setsar=1,format=yuv420p,"
-            f"settb=expr=1/{fps},setpts=N[v{i}]"
+            f"setpts=PTS-STARTPTS,"
+            f"fade=t=in:st=0:d={transition:.3f},"
+            f"fade=t=out:st={max(0, scene_seconds-transition):.3f}:d={transition:.3f}[v{i}]"
         )
-
-    transitions = ["fade", "smoothleft", "fadeblack", "wipeleft", "circleopen"]
-    transition = min(.42, max(.25, duration / (len(scene_paths) * 9)))
-    current = "v0"
-    elapsed = frames_per_scene[0] / fps
-    for i in range(1, len(scene_paths)):
-        out = f"mix{i}"
-        offset = max(0, elapsed - transition)
-        filters.append(
-            f"[{current}][v{i}]xfade=transition={transitions[(i-1) % len(transitions)]}:"
-            f"duration={transition:.3f}:offset={offset:.6f}[{out}]"
-        )
-        current = out
-        elapsed += frames_per_scene[i] / fps - transition
 
     final = work / "book_trailer.mp4"
-    filters.append(
-        f"[{current}]fade=t=in:st=0:d=0.3,"
-        f"fade=t=out:st={max(0, duration-.6):.3f}:d=0.6,"
-        f"tpad=stop_mode=clone:stop_duration={duration:.3f},"
-        f"trim=duration={duration:.3f},setpts=PTS-STARTPTS,format=yuv420p[outv]"
-    )
+    # xfade is unreliable on some Streamlit Cloud FFmpeg builds (it reports
+    # an undefined 1/0 frame rate even after fps normalization). Short fades
+    # to black keep scene changes cinematic while concat remains robust.
+    concat_inputs = "".join(f"[v{i}]" for i in range(len(scene_paths)))
+    filters.append(f"{concat_inputs}concat=n={len(scene_paths)}:v=1:a=0,format=yuv420p[outv]")
     _run([
         ffmpeg, "-y", *inputs, "-filter_complex", ";".join(filters),
         "-map", "[outv]", "-t", str(duration), "-r", str(fps), "-an",
